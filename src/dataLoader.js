@@ -1,48 +1,27 @@
-import { parseCsv } from './csvParser.js';
 import { validateDataset } from './dataValidator.js';
 
-/**
- * Checks whether the configured CSV URL is still a placeholder.
- */
-export function isPlaceholderCsvUrl(url) {
-  return !url || url.includes('YOUR_PUBLISHED_GOOGLE_SHEET_CSV_URL');
-}
-
-/**
- * Fetches and parses the live published Google Sheet CSV.
- * Never silently falls back to sample data on failure.
- */
-export async function fetchDirectoryData(csvUrl) {
-  if (isPlaceholderCsvUrl(csvUrl)) {
-    throw new Error(
-      'Published Google Sheet CSV URL is not configured yet. Update PUBLISHED_CSV_URL in src/config.js.'
-    );
-  }
-
-  // Append a cache-busting query parameter so "Refresh data" bypasses browser HTTP cache
-  // without adding custom request headers that could trigger a CORS preflight.
-  const separator = csvUrl.includes('?') ? '&' : '?';
-  const requestUrl = `${csvUrl}${separator}_ts=${Date.now()}`;
-
-  const response = await fetch(requestUrl, {
-    method: 'GET',
-    mode: 'cors',
-    cache: 'no-store',
+export async function fetchDirectoryData(sheetId, range, accessToken, signal) {
+  if (!accessToken) throw new Error('Authorise Google Sheets access to load the directory.');
+  if (!sheetId || !range) throw new Error('The spreadsheet ID and range must be configured.');
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(sheetId)}/values/${encodeURIComponent(range)}?valueRenderOption=FORMATTED_VALUE`;
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store', signal,
   });
-
   if (!response.ok) {
-    throw new Error(`Failed to fetch directory CSV (HTTP ${response.status}).`);
-  }
-
-  const csvText = await response.text();
-  const { headers, rows } = parseCsv(csvText);
-
-  if (headers.length === 0 || rows.length === 0) {
-    return {
-      records: [],
-      warnings: ['The published Google Sheet returned no data rows.'],
+    const messages = {
+      401: 'Your Google authorisation has expired. Authorise access again.',
+      403: 'Google denied access. Ask the owner to share the sheet with your selected Google account. The project must also have the Sheets API enabled.',
+      404: 'The sheet is unavailable to this account. Check sharing permissions and the spreadsheet ID.',
+      429: 'Google is receiving too many requests. Please try again shortly.',
     };
+    const error = new Error(messages[response.status] || `Unable to read the sheet (HTTP ${response.status}).`);
+    error.status = response.status;
+    throw error;
   }
-
+  const { values = [] } = await response.json();
+  if (!values.length) return { records: [], warnings: [] };
+  const headers = values[0].map(value => String(value).replace(/^\uFEFF/, '').trim());
+  const rows = values.slice(1).filter(row => row.some(value => String(value).trim()))
+    .map(row => Object.fromEntries(headers.map((header, i) => [header, String(row[i] ?? '').trim()])));
   return validateDataset(headers, rows);
 }

@@ -25,8 +25,8 @@
           <p id="auth-error" class="auth-error" role="alert" hidden></p>
 
           <div class="auth-note">
-            <strong>Note:</strong> This is a browser-only sign-in experience displaying publicly
-            readable Google Sheets data.
+            Sign in, then authorise read-only access. Your Google account must have
+            permission to view the assignment spreadsheet.
           </div>
         </div>
       </section>
@@ -48,12 +48,14 @@
               autocomplete="off"
             />
             <span id="search-count" class="search-count" aria-live="polite"></span>
+            <button id="focus-match-btn" type="button" class="btn" hidden>Focus match</button>
             <button id="clear-search-btn" type="button" class="btn btn-ghost" hidden>
               Clear
             </button>
           </div>
 
           <div class="utility-group">
+            <button id="authorize-btn" type="button" class="btn">Authorise sheet access</button>
             <label for="sort-select" class="sr-only">Sort directory</label>
             <select id="sort-select" class="select-control" aria-label="Sort directory">
               <option value="default">Sort: Default order</option>

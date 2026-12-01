@@ -4,6 +4,7 @@ import { TrackballControls } from 'three/examples/jsm/controls/TrackballControls
 import { createPersonCard } from './cardFactory.js';
 import { sortRecords } from './dataValidator.js';
 import { computeAllLayouts, LAYOUT_CAMERA_DEFAULTS } from './layouts.js';
+import { fitLayout } from './cameraFit.js';
 
 function easeInOutCubic(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -61,6 +62,9 @@ export class DirectorySceneManager {
     this.animate = this.animate.bind(this);
 
     window.addEventListener('resize', this.handleResize);
+    this.resizeObserver = new ResizeObserver(this.handleResize);
+    this.resizeObserver.observe(container);
+    this.controls.addEventListener('start', () => { this.activeCameraTransition = null; });
     this.animate();
   }
 
@@ -100,6 +104,7 @@ export class DirectorySceneManager {
 
   clearCards() {
     this.activeTransition = null;
+    this.activeCameraTransition = null;
     for (const card of this.originalCards) {
       this.scene.remove(card.cssObject);
       if (card.element.parentNode) {
@@ -118,6 +123,8 @@ export class DirectorySceneManager {
     }
 
     this.currentLayout = layoutName;
+
+    this.resetView();
 
     if (prefersReducedMotion() || duration <= 0) {
       this.activeTransition = null;
@@ -174,10 +181,16 @@ export class DirectorySceneManager {
   }
 
   resetView() {
-    const camDefault = LAYOUT_CAMERA_DEFAULTS[this.currentLayout] || LAYOUT_CAMERA_DEFAULTS.table;
-    const endPos = new THREE.Vector3(camDefault.x, camDefault.y, camDefault.z);
+    const card = this.cards[0]?.element;
+    const fit = fitLayout(this.targets[this.currentLayout] || [], this.camera.aspect,
+      this.camera.fov, this.currentLayout, card?.offsetWidth || 140, card?.offsetHeight || 184);
+    const endPos = fit.position;
     const endUp = new THREE.Vector3(0, 1, 0);
-    const endTarget = new THREE.Vector3(0, 0, 0);
+    const endTarget = fit.center;
+    this.controls.maxDistance = Math.max(6500, fit.distance * 3);
+    this.camera.far = this.controls.maxDistance + 10000;
+    this.camera.updateProjectionMatrix();
+    this.controls.reset();
 
     if (prefersReducedMotion()) {
       this.activeCameraTransition = null;
@@ -224,9 +237,12 @@ export class DirectorySceneManager {
   handleResize() {
     const width = this.container.clientWidth;
     const height = Math.max(1, this.container.clientHeight);
+    if (!width || !this.container.clientHeight) return;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
+    this.controls.handleResize();
+    if (this.cards.length) this.resetView();
     this.render();
   }
 
@@ -276,6 +292,7 @@ export class DirectorySceneManager {
   }
 
   destroy() {
+    this.resizeObserver.disconnect();
     window.removeEventListener('resize', this.handleResize);
     if (this.animationFrameId) {
       cancelAnimationFrame(this.animationFrameId);

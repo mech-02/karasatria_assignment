@@ -36,6 +36,8 @@ const resetViewBtn = document.getElementById('reset-view-btn');
 const searchInput = document.getElementById('search-input');
 const searchCountEl = document.getElementById('search-count');
 const clearSearchBtn = document.getElementById('clear-search-btn');
+const focusMatchBtn = document.getElementById('focus-match-btn');
+const authorizeBtn = document.getElementById('authorize-btn');
 
 const themeToggleBtn = document.getElementById('theme-toggle-btn');
 const appearanceToggleBtn = document.getElementById('appearance-toggle-btn');
@@ -56,6 +58,7 @@ const modalNetWorth = document.getElementById('modal-networth');
 
 let sceneManager = null;
 let lastFocusedElement = null;
+let loadController = null;
 let currentTheme = applyTheme(getInitialTheme());
 let currentAppearance = applyAppearance(getSavedAppearance());
 
@@ -149,23 +152,39 @@ function updateSearchUI() {
   const query = searchInput.value;
   const result = sceneManager.applySearchHighlight(query);
   clearSearchBtn.hidden = !result.active;
+  focusMatchBtn.hidden = !result.active || !result.matches;
   searchCountEl.textContent = result.active
     ? `${result.matches} of ${result.total} matches`
     : '';
 }
 
 async function loadLiveDirectory() {
+  const token = authManager.getAccessToken();
+  if (!token) {
+    clearPrivateData();
+    authorizeBtn.hidden = false;
+    showStatus('Authorise read-only Google Sheets access to load the directory.');
+    return;
+  }
+  loadController?.abort();
+  const controller = new AbortController();
+  loadController = controller;
+  closeProfileModal();
+  sceneManager.clearCards();
+  recordCountBadge.textContent = '';
   hideStatus();
   loadingOverlay.hidden = false;
   refreshDataBtn.disabled = true;
 
   try {
-    const { records, warnings } = await fetchDirectoryData(CONFIG.PUBLISHED_CSV_URL);
+    const { records, warnings } = await fetchDirectoryData(CONFIG.SPREADSHEET_ID, CONFIG.SHEET_RANGE, token, controller.signal);
+    if (controller.signal.aborted || loadController !== controller || !authManager.getAccessToken()) return;
+    authorizeBtn.hidden = true;
     recordCountBadge.textContent = `${records.length} people`;
 
     if (records.length === 0) {
       sceneManager.clearCards();
-      showStatus('The published Google Sheet is currently empty.', {
+      showStatus('The Google Sheet is currently empty.', {
         isError: false,
         showRetry: true,
       });
@@ -187,17 +206,42 @@ async function loadLiveDirectory() {
       );
     }
   } catch (error) {
+    if (controller.signal.aborted || loadController !== controller) return;
+    clearPrivateData();
+    if (error.status === 401) authManager.clearAccess();
+    authorizeBtn.hidden = false;
     showStatus(error.message || 'Unable to load directory data.', {
       isError: true,
       showRetry: true,
     });
   } finally {
-    loadingOverlay.hidden = true;
-    refreshDataBtn.disabled = false;
+    if (loadController === controller) {
+      loadingOverlay.hidden = true;
+      refreshDataBtn.disabled = false;
+    }
   }
 }
 
+function clearPrivateData() {
+  loadController?.abort();
+  loadController = null;
+  closeProfileModal();
+  lastFocusedElement = null;
+  modalPhoto.removeAttribute('src');
+  modalPhoto.alt = '';
+  [modalPersonName, modalCountry, modalAge, modalInterest, modalNetWorth].forEach(el => { el.textContent = ''; });
+  sceneManager?.clearCards();
+  recordCountBadge.textContent = '';
+  searchInput.value = '';
+  searchCountEl.textContent = '';
+  clearSearchBtn.hidden = true;
+  focusMatchBtn.hidden = true;
+  loadingOverlay.hidden = true;
+  refreshDataBtn.disabled = false;
+}
+
 function showDirectoryForUser(user) {
+  clearPrivateData();
   authErrorEl.hidden = true;
   authScreen.hidden = true;
   directoryShell.hidden = false;
@@ -220,7 +264,10 @@ function showDirectoryForUser(user) {
 }
 
 function showSignInGate() {
-  closeProfileModal();
+  clearPrivateData();
+  hideStatus();
+  appearancePanel.hidden = true;
+  appearanceToggleBtn.setAttribute('aria-expanded', 'false');
   directoryShell.hidden = true;
   authScreen.hidden = false;
   userNameEl.textContent = '';
@@ -236,13 +283,34 @@ const authManager = new GoogleAuthManager({
   clientId: CONFIG.GOOGLE_CLIENT_ID,
   onSignIn: showDirectoryForUser,
   onSignOut: showSignInGate,
+  onAuthorized: loadLiveDirectory,
+  onExpired: () => {
+    clearPrivateData();
+    authorizeBtn.hidden = false;
+    showStatus('Your Google authorisation expired. Authorise sheet access again.');
+  },
   onError: (message) => {
+    if (!directoryShell.hidden) {
+      showStatus(message, { isError: true });
+      return;
+    }
     authErrorEl.textContent = message;
     authErrorEl.hidden = false;
   },
 });
 
 authManager.init(googleBtnSlot);
+
+authorizeBtn.addEventListener('click', () => {
+  clearPrivateData();
+  showStatus('Complete the Google permission window to read the sheet.');
+  authManager.authorize();
+});
+focusMatchBtn.addEventListener('click', () => {
+  const query = searchInput.value.trim().toLowerCase();
+  const match = sceneManager?.cards.find(card => card.record.name.toLowerCase().includes(query));
+  if (match) sceneManager.focusOnCard(match.cssObject);
+});
 
 sortSelect.addEventListener('change', () => {
   sceneManager?.setSortMode(sortSelect.value);

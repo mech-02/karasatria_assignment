@@ -3,7 +3,7 @@
  *
  * Security notes:
  * - Uses only the public OAuth Web Client ID (no client secret, no service account).
- * - Requests no Drive or Sheets OAuth scopes.
+ * - Requests read-only Sheets access separately, on a user gesture.
  * - Decodes ID token claims strictly for UI display (name/photo), not server-verified auth.
  * - Never persists raw ID tokens in localStorage and never logs tokens.
  */
@@ -11,6 +11,8 @@
 export function isPlaceholderClientId(clientId) {
   return !clientId || clientId.includes('YOUR_GOOGLE_CLIENT_ID');
 }
+
+export const SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets.readonly';
 
 /**
  * Decodes the JWT payload segment for display purposes only.
@@ -41,13 +43,20 @@ function decodeJwtPayloadForDisplay(jwt) {
 }
 
 export class GoogleAuthManager {
-  constructor({ clientId, onSignIn, onSignOut, onError }) {
+  constructor({ clientId, onSignIn, onSignOut, onError, onAuthorized, onExpired }) {
     this.clientId = clientId;
     this.onSignIn = onSignIn;
     this.onSignOut = onSignOut;
     this.onError = onError;
     this.currentUser = null;
     this.initialized = false;
+    this.onAuthorized = onAuthorized;
+    this.onExpired = onExpired;
+    this.accessToken = null;
+    this.expiresAt = 0;
+    this.expiryTimer = null;
+    this.authorizationVersion = 0;
+    this.authorizing = false;
   }
 
   init(buttonContainer) {
@@ -106,15 +115,73 @@ export class GoogleAuthManager {
       return;
     }
 
+    this.clearAccess();
     this.currentUser = displayProfile;
     this.onSignIn?.(displayProfile);
   }
 
   signOut() {
+    this.clearAccess();
     this.currentUser = null;
     if (window.google?.accounts?.id) {
       window.google.accounts.id.disableAutoSelect();
     }
     this.onSignOut?.();
+  }
+
+  clearAccess() {
+    this.authorizationVersion += 1;
+    this.authorizing = false;
+    clearTimeout(this.expiryTimer);
+    this.accessToken = null;
+    this.expiresAt = 0;
+  }
+
+  getAccessToken() {
+    return this.accessToken && Date.now() < this.expiresAt ? this.accessToken : null;
+  }
+
+  authorize() {
+    if (!this.currentUser || this.authorizing) return;
+    if (!window.google?.accounts?.oauth2) {
+      this.onError?.('Google authorisation is unavailable. Reload the page and try again.');
+      return;
+    }
+    this.clearAccess();
+    this.authorizing = true;
+    const version = this.authorizationVersion;
+    const client = window.google.accounts.oauth2.initTokenClient({
+      client_id: this.clientId,
+      scope: SHEETS_SCOPE,
+      include_granted_scopes: false,
+      hint: this.currentUser.email,
+      callback: response => {
+        if (version !== this.authorizationVersion || !this.currentUser) return;
+        this.authorizing = false;
+        if (response.error || !response.access_token ||
+            !window.google.accounts.oauth2.hasGrantedAllScopes(response, SHEETS_SCOPE)) {
+          this.onError?.('Read-only Sheets access was not granted. You can try again.');
+          return;
+        }
+        const lifetime = Number(response.expires_in);
+        if (!Number.isFinite(lifetime) || lifetime <= 0) {
+          this.onError?.('Google returned an invalid expiry. Please authorise again.');
+          return;
+        }
+        this.accessToken = response.access_token;
+        this.expiresAt = Date.now() + Math.max(0, lifetime * 1000 - 30000);
+        this.expiryTimer = setTimeout(() => {
+          this.clearAccess();
+          this.onExpired?.();
+        }, Math.max(0, this.expiresAt - Date.now()));
+        this.onAuthorized?.();
+      },
+      error_callback: () => {
+        if (version !== this.authorizationVersion) return;
+        this.authorizing = false;
+        this.onError?.('The Google authorisation window was closed or blocked. Please try again.');
+      },
+    });
+    client.requestAccessToken({ prompt: '' });
   }
 }

@@ -377,6 +377,8 @@ html[data-theme='light'] .auth-error {
 .scene-container {
   position: relative;
   flex: 1;
+  min-height: 0;
+  min-width: 0;
   width: 100%;
   overflow: hidden;
 }
@@ -771,3 +773,7 @@ html[data-theme='light'] .auth-error {
 [hidden] {
   display: none !important;
 }
+
+.top-bar, .bottom-bar, .status-banner { flex-shrink: 0; }
+.search-group { flex-wrap: wrap; }
+.search-group input { flex: 1 1 120px; min-width: 100px; width: auto; }
