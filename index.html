@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-bg-style="default">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kasatria 3D People Directory</title>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+  </head>
+  <body>
+    <div id="app">
+      <!-- Sign-in Gate -->
+      <section
+        id="auth-screen"
+        class="auth-screen"
+        aria-labelledby="auth-title"
+      >
+        <div class="auth-card">
+          <p class="auth-eyebrow">Kasatria Technologies · Preliminary Assignment</p>
+          <h1 id="auth-title">3D People Directory</h1>
+          <p class="auth-subtitle">
+            Sign in with your Google account to explore the 200-person interactive 3D directory.
+          </p>
+
+          <div id="google-signin-button" class="google-btn-slot"></div>
+          <p id="auth-error" class="auth-error" role="alert" hidden></p>
+
+          <div class="auth-note">
+            <strong>Note:</strong> This is a browser-only sign-in experience displaying publicly
+            readable Google Sheets data.
+          </div>
+        </div>
+      </section>
+
+      <!-- Main Directory Experience (shown after sign-in) -->
+      <div id="directory-shell" class="directory-shell" hidden>
+        <header class="top-bar">
+          <div class="brand-group">
+            <h2 class="brand-title">3D People Directory</h2>
+            <span id="record-count-badge" class="record-badge" aria-live="polite"></span>
+          </div>
+
+          <div class="search-group" role="search">
+            <label for="search-input" class="sr-only">Search people by name</label>
+            <input
+              id="search-input"
+              type="search"
+              placeholder="Search by name..."
+              autocomplete="off"
+            />
+            <span id="search-count" class="search-count" aria-live="polite"></span>
+            <button id="clear-search-btn" type="button" class="btn btn-ghost" hidden>
+              Clear
+            </button>
+          </div>
+
+          <div class="utility-group">
+            <label for="sort-select" class="sr-only">Sort directory</label>
+            <select id="sort-select" class="select-control" aria-label="Sort directory">
+              <option value="default">Sort: Default order</option>
+              <option value="color">Sort: Colour (Red → Green)</option>
+              <option value="networth-asc">Sort: Net Worth (Low → High)</option>
+              <option value="networth-desc">Sort: Net Worth (High → Low)</option>
+              <option value="country">Sort: Country / Region (A → Z)</option>
+              <option value="name">Sort: Name (A → Z)</option>
+              <option value="age">Sort: Age (Youngest → Oldest)</option>
+            </select>
+            <button id="refresh-data-btn" type="button" class="btn btn-secondary">
+              Refresh data
+            </button>
+            <button id="reset-view-btn" type="button" class="btn btn-secondary">
+              Reset view
+            </button>
+            <button
+              id="theme-toggle-btn"
+              type="button"
+              class="btn btn-secondary"
+              aria-pressed="false"
+            >
+              Light theme
+            </button>
+            <div class="appearance-wrapper">
+              <button
+                id="appearance-toggle-btn"
+                type="button"
+                class="btn btn-secondary"
+                aria-expanded="false"
+                aria-controls="appearance-panel"
+              >
+                Appearance
+              </button>
+              <div id="appearance-panel" class="appearance-panel" hidden>
+                <div class="appearance-section">
+                  <span class="appearance-label">Accent colour</span>
+                  <div class="swatch-row" role="group" aria-label="Accent colour">
+                    <button type="button" class="swatch" data-accent="#38bdf8" style="background:#38bdf8" aria-label="Sky blue accent"></button>
+                    <button type="button" class="swatch" data-accent="#818cf8" style="background:#818cf8" aria-label="Indigo accent"></button>
+                    <button type="button" class="swatch" data-accent="#f472b6" style="background:#f472b6" aria-label="Pink accent"></button>
+                    <button type="button" class="swatch" data-accent="#facc15" style="background:#facc15" aria-label="Amber accent"></button>
+                  </div>
+                </div>
+                <div class="appearance-section">
+                  <span class="appearance-label">Background</span>
+                  <div class="bg-preset-row" role="group" aria-label="Background style">
+                    <button type="button" class="btn btn-xs" data-bg="default">Default</button>
+                    <button type="button" class="btn btn-xs" data-bg="slate">Slate</button>
+                    <button type="button" class="btn btn-xs" data-bg="midnight">Midnight</button>
+                  </div>
+                </div>
+                <button id="reset-appearance-btn" type="button" class="btn btn-ghost btn-xs full-width">
+                  Reset appearance
+                </button>
+              </div>
+            </div>
+
+            <div class="user-pill">
+              <img id="user-avatar" class="user-avatar" alt="" hidden />
+              <span id="user-name" class="user-name"></span>
+              <button id="sign-out-btn" type="button" class="btn btn-ghost btn-xs">
+                Sign out
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <!-- Status / Warning / Error Banners -->
+        <div id="status-banner" class="status-banner" role="status" aria-live="polite" hidden>
+          <span id="status-message"></span>
+          <button id="retry-fetch-btn" type="button" class="btn btn-xs btn-secondary" hidden>
+            Retry
+          </button>
+        </div>
+
+        <!-- 3D Viewport -->
+        <main id="scene-container" class="scene-container" aria-label="3D People Directory Canvas">
+          <div id="loading-overlay" class="loading-overlay" hidden>
+            <div class="spinner" aria-hidden="true"></div>
+            <p>Loading directory from Google Sheets...</p>
+          </div>
+        </main>
+
+        <!-- Bottom Controls: Layouts, Legend, Instructions -->
+        <footer class="bottom-bar">
+          <nav class="layout-controls" aria-label="3D Layout switcher">
+            <button type="button" class="btn layout-btn is-active" data-layout="table" aria-pressed="true">
+              Table
+            </button>
+            <button type="button" class="btn layout-btn" data-layout="sphere" aria-pressed="false">
+              Sphere
+            </button>
+            <button type="button" class="btn layout-btn" data-layout="helix" aria-pressed="false">
+              Helix
+            </button>
+            <button type="button" class="btn layout-btn" data-layout="grid" aria-pressed="false">
+              Grid
+            </button>
+          </nav>
+
+          <div class="legend" aria-label="Net worth colour legend">
+            <span class="legend-item">
+              <span class="legend-dot tier-red" aria-hidden="true"></span>
+              &lt; $100,000
+            </span>
+            <span class="legend-item">
+              <span class="legend-dot tier-orange" aria-hidden="true"></span>
+              $100,000 – $200,000
+            </span>
+            <span class="legend-item">
+              <span class="legend-dot tier-green" aria-hidden="true"></span>
+              &gt; $200,000
+            </span>
+          </div>
+
+          <p class="nav-hints">
+            Drag to rotate · Scroll/pinch to zoom · Right-drag to pan · Click a card for details
+          </p>
+        </footer>
+      </div>
+
+      <!-- Profile Details Modal (Zoomed Card Style) -->
+      <div
+        id="profile-modal"
+        class="modal-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-person-name"
+        hidden
+      >
+        <div id="modal-card" class="modal-card tier-green">
+          <button
+            id="modal-close-btn"
+            type="button"
+            class="modal-close"
+            aria-label="Close profile details"
+          >
+            &times;
+          </button>
+          <div class="modal-card-top">
+            <span id="modal-country" class="modal-country"></span>
+            <span id="modal-age" class="modal-age"></span>
+          </div>
+          <div class="modal-photo-wrap">
+            <img id="modal-photo" class="modal-photo" alt="" />
+          </div>
+          <div class="modal-card-bottom">
+            <h3 id="modal-person-name" class="modal-name"></h3>
+            <p id="modal-interest" class="modal-interest"></p>
+            <div class="modal-networth-badge">
+              <span class="modal-networth-label">Net Worth</span>
+              <span id="modal-networth" class="modal-networth-value"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
